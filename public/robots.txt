@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+Sitemap: https://momsfitnessmojo.com/sitemap.xml
+
+# Crawl-delay for respectful crawling
+Crawl-delay: 1
+
+# Block admin and private areas
+Disallow: /admin/
+Disallow: /api/
+Disallow: /_next/
+Disallow: /static/
+
+# Allow important pages
+Allow: /events/
+Allow: /media/
+Allow: /posts/
+Allow: /founder/
+Allow: /lifestyle/

@@ -1,0 +1,190 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Helpers
+    function isSignedIn() { return request.auth != null; }
+    function userDoc() {
+      return isSignedIn() ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data : null;
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token != null && (request.auth.token.role == 'admin' || request.auth.token.admin == true)) ||
+        (userDoc() != null && userDoc().role == 'admin')
+      );
+    }
+    function isTrainer() {
+      return isSignedIn() && (
+        (request.auth.token != null && request.auth.token.role == 'trainer') ||
+        (userDoc() != null && userDoc().role == 'trainer')
+      );
+    }
+    function canEditExercises() {
+      return isSignedIn() &&
+        (isAdmin() ||
+         isTrainer() ||
+         (userDoc() != null && userDoc().canEditExercises == true));
+    }
+    function isImage() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.name.matches('.*\\.(jpg|jpeg|png|gif|webp)$');
+    }
+    
+    // =========================
+    // User media uploads: media/{uid}/...
+    // =========================
+    match /media/{userId}/{allPaths=**} {
+      allow read: if true; // or isSignedIn() if you prefer private reads
+      allow write: if request.auth != null
+                   && (request.auth.uid == userId || isAdmin())
+                   && request.resource.size < 250 * 1024 * 1024 // < 250MB (increased for video uploads)
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*')
+                       || request.resource.contentType.matches('audio/.*'));
+    }
+    
+    // =========================
+    // Profile pictures: profiles/{uid}/{fileName}
+    // =========================
+    match /profiles/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn()
+                   && request.auth.uid == userId
+                   && request.resource.size < 5 * 1024 * 1024 // < 5MB
+                   && isImage();
+    }
+    
+    // =========================
+    // Event images: events/{...}
+    // Signed-in users creating events, trainers, and admins can upload event images
+    // =========================
+    match /events/{fileName=**} {
+      allow read: if true;
+      // Anyone who may create an event can add images. Writing over an existing file (resource != null) is
+      // limited to its uploader (customMetadata.userId, set by useStorage), trainers and admins.
+      allow write: if isSignedIn()
+                   && request.resource.size < 25 * 1024 * 1024 // < 25MB
+                   && isImage()
+                   && (resource == null || isAdmin() || isTrainer() || resource.metadata.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || isTrainer();
+    }
+    
+    // =========================
+    // Sponsor logos: sponsors/{...}
+    // =========================
+    match /sponsors/{fileName=**} {
+      allow read: if true;
+      // Sponsor logos are managed by admins (as before this branch)
+      allow write: if isAdmin()
+                   && request.resource.size < 10 * 1024 * 1024 // < 10MB
+                   && isImage();
+      allow delete: if isAdmin();
+    }
+    
+    // =========================
+    // Post images (members and admins): posts/{...}
+    // =========================
+    match /posts/{fileName=**} {
+      allow read: if true;
+      allow write: if isSignedIn()
+                   && (request.resource.size < 50 * 1024 * 1024) // < 50MB
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'));
+      // Delete: Author (based on metadata) or admins can remove post media
+      allow delete: if isSignedIn()
+                    && (isAdmin() || resourceOwnedByRequester());
+    }
+    
+    // =========================
+    // Misc files (for existing posts that might have been stored there): misc/{...}
+    // =========================
+    match /misc/{fileName=**} {
+      allow read: if true;
+      allow write: if isSignedIn()
+                   && (request.resource.size < 10 * 1024 * 1024) // < 10MB
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'));
+      allow delete: if isSignedIn() && isAdmin(); // Only admins can delete misc files
+    }
+    
+    // =========================
+    // Comment attachments (members only): comments/{...}
+    // =========================
+    match /comments/{userId}/{fileName=**} {
+      allow read: if true;
+      allow write: if isSignedIn()
+                   && request.auth.uid == userId
+                   && request.resource.size < 15 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'));
+      allow delete: if isSignedIn()
+                    && (isAdmin() || request.auth.uid == userId);
+    }
+
+    // =========================
+    // Exercise media uploads (admins/trainers/editors): exercise-media/{...}
+    // =========================
+    match /exercise-media/{folder}/{rest=**} {
+      allow read: if true;
+      allow write: if canEditExercises()
+                   && request.resource.size < 200 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'));
+      allow delete: if canEditExercises();
+    }
+
+    // Legacy flat comment attachments without user folders
+    match /comments/{fileName=**} {
+      allow read: if true;
+      allow write: if isSignedIn()
+                   && request.resource.size < 15 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'))
+                   && matchesRequestOwner();
+      allow delete: if isSignedIn()
+                    && (isAdmin() || resourceOwnedByRequester());
+    }
+    
+    // Comment thumbnails (generated by storage-resize-images extension)
+    // Structured path: comments/{userId}/thumbnails/{thumbnail}
+    
+    // =========================
+    // Media comment attachments: media-comments/{...}
+    // =========================
+    match /media-comments/{fileName=**} {
+      allow read: if true;
+      // Upload: Require signed-in user + ownership metadata must match auth.uid
+      allow write: if isSignedIn()
+                   && request.resource.size < 15 * 1024 * 1024 // < 15MB
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType.matches('video/.*'))
+                   && request.resource.metadata != null
+                   && request.resource.metadata.customMetadata != null
+                   && request.resource.metadata.customMetadata.userId == request.auth.uid;
+      // Delete: Author or admin can delete their comment attachments
+      allow delete: if isSignedIn()
+                    && (isAdmin() || (resource != null 
+                                      && resource.metadata != null 
+                                      && resource.metadata.customMetadata != null 
+                                      && resource.metadata.customMetadata.userId == request.auth.uid));
+    }
+
+    function matchesRequestOwner() {
+      return request.resource != null
+        && request.resource.metadata != null
+        && request.resource.metadata.customMetadata != null
+        && request.resource.metadata.customMetadata.userId == request.auth.uid;
+    }
+
+    function resourceOwnedByRequester() {
+      return resource != null
+        && resource.metadata != null
+        && resource.metadata.customMetadata != null
+        && resource.metadata.customMetadata.userId == request.auth.uid;
+    }
+    
+    // Fallback: allow admin full access to any path, deny all others
+    match /{path=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

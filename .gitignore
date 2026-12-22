@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+functions/lib/
+coverage/
+.firebase/
+.firebaserc
+emulator-data/
+*.log
+.env
+.env.*
+!.env.example
+functions/.env*
+functions/.secret.local
+*.pem
+*.key
+.DS_Store

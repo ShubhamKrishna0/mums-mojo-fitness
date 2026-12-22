@@ -1,0 +1,954 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Caveat:wght@400..700&family=Dancing+Script:wght@500;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.font-handwriting {
+  font-family: 'Caveat', 'Dancing Script', cursive, sans-serif;
+}
+
+/* Resource markdown styling */
+.resource-markdown {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: #4b5563;
+  word-break: break-word;
+}
+
+.resource-markdown > * + * {
+  margin-top: 0.75rem;
+}
+
+.resource-markdown h1,
+.resource-markdown h2,
+.resource-markdown h3 {
+  color: #111827;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.resource-markdown h1 { font-size: 1.25rem; }
+.resource-markdown h2 { font-size: 1.1rem; }
+.resource-markdown h3 { font-size: 1rem; }
+
+.resource-markdown ul,
+.resource-markdown ol {
+  padding-left: 1.25rem;
+}
+
+.resource-markdown ul li {
+  list-style: disc;
+}
+
+.resource-markdown ol li {
+  list-style: decimal;
+}
+
+.resource-markdown a {
+  color: #f25129;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.resource-markdown blockquote {
+  border-left: 3px solid #f25129;
+  padding-left: 0.75rem;
+  color: #6b7280;
+  background: #fff5f2;
+  border-radius: 0.5rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.resource-markdown code {
+  background: #f3f4f6;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.4rem;
+  font-size: 0.85em;
+  color: #111827;
+}
+
+.resource-markdown pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+/* Rich text editor + output */
+.resource-editor .ql-toolbar {
+  border-radius: 0.75rem 0.75rem 0 0;
+  border-color: #e5e7eb;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+}
+
+.resource-editor .ql-container {
+  border-radius: 0 0 0.75rem 0.75rem;
+  border-color: #e5e7eb;
+  min-height: 160px;
+  font-family: inherit;
+}
+
+.resource-editor .ql-editor {
+  min-height: 140px;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.resource-richtext {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: #4b5563;
+  word-break: break-word;
+}
+
+.resource-richtext h1,
+.resource-richtext h2,
+.resource-richtext h3 {
+  color: #111827;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.resource-richtext h1 { font-size: 1.25rem; }
+.resource-richtext h2 { font-size: 1.1rem; }
+.resource-richtext h3 { font-size: 1rem; }
+
+.resource-richtext ul,
+.resource-richtext ol {
+  padding-left: 1.25rem;
+}
+
+.resource-richtext ul li { list-style: disc; }
+.resource-richtext ol li { list-style: decimal; }
+
+.resource-richtext a {
+  color: #f25129;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.resource-richtext blockquote {
+  border-left: 3px solid #f25129;
+  padding-left: 0.75rem;
+  color: #6b7280;
+  background: #fff5f2;
+  border-radius: 0.5rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.resource-richtext code {
+  background: #f3f4f6;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.4rem;
+  font-size: 0.85em;
+  color: #111827;
+}
+
+.resource-richtext pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+/* ===== RESPONSIVE BASE STYLES ===== */
+
+/* Stabilize scrollbar across all routes to prevent layout shift */
+html {
+  scrollbar-gutter: stable both-edges;
+  /* Enable smooth scrolling for better UX */
+  scroll-behavior: smooth;
+  /* Prevent text size adjustment on orientation change (iOS) */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Responsive body setup */
+body {
+  /* Prevent horizontal overflow on mobile */
+  overflow-x: hidden;
+  /* Better font rendering on all devices */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Ensure all containers respect viewport bounds */
+* {
+  box-sizing: border-box;
+}
+
+/* Prevent zoom on input focus (iOS Safari) */
+@media screen and (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Typography Enhancement */
+
+/* Typography Utility Classes */
+.font-accent { 
+  font-family: 'Playfair Display', Georgia, serif; 
+}
+
+.subtle-subtitle { 
+  @apply uppercase tracking-widest text-xs sm:text-sm; 
+}
+
+.readable { 
+  @apply leading-relaxed; 
+}
+
+.readable-loose { 
+  @apply leading-loose; 
+}
+
+/* ===== RESPONSIVE UTILITIES ===== */
+
+/* Responsive container with safe padding */
+.container-responsive {
+  @apply w-full mx-auto px-4 sm:px-6 lg:px-8;
+  max-width: 100%;
+}
+
+/* Touch-friendly button/clickable elements */
+.touch-target {
+  @apply min-h-[44px] min-w-[44px] inline-flex items-center justify-center;
+}
+
+/* Responsive text sizing */
+.text-responsive-xs {
+  @apply text-xs sm:text-sm;
+}
+
+.text-responsive-sm {
+  @apply text-sm sm:text-base;
+}
+
+.text-responsive-base {
+  @apply text-base sm:text-lg;
+}
+
+.text-responsive-lg {
+  @apply text-lg sm:text-xl md:text-2xl;
+}
+
+.text-responsive-xl {
+  @apply text-xl sm:text-2xl md:text-3xl;
+}
+
+.text-responsive-2xl {
+  @apply text-2xl sm:text-3xl md:text-4xl lg:text-5xl;
+}
+
+/* Responsive spacing utilities */
+.space-y-responsive {
+  @apply space-y-4 sm:space-y-6 lg:space-y-8;
+}
+
+.gap-responsive {
+  @apply gap-3 sm:gap-4 lg:gap-6;
+}
+
+/* Responsive padding utilities */
+.p-responsive {
+  @apply p-4 sm:p-6 lg:p-8;
+}
+
+.px-responsive {
+  @apply px-4 sm:px-6 lg:px-8;
+}
+
+.py-responsive {
+  @apply py-4 sm:py-6 lg:py-8;
+}
+
+/* Responsive grid layouts */
+.grid-responsive-2 {
+  @apply grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6;
+}
+
+.grid-responsive-3 {
+  @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6;
+}
+
+.grid-responsive-4 {
+  @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6;
+}
+
+/* Mobile full-screen friendly Lightbox root - see enhanced version below */
+
+/* EXIF rotation handled by server-side processing, CSS as fallback */
+img {
+  image-orientation: from-image;
+  -webkit-image-orientation: from-image;
+}
+
+/* ===== LOGO DISPLAY FIXES FOR ALL BROWSERS ===== */
+
+/* Ensure logos display correctly on all platforms */
+.logo-container img,
+[src*="/logo"],
+[src*="mfm-logo"] {
+  /* Prevent layout shift during load */
+  display: block;
+  /* Ensure proper rendering */
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+  /* Prevent blur on retina displays */
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  /* Smooth edges */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* SVG logo specific fixes for cross-browser compatibility */
+img[src$=".svg"] {
+  /* Better SVG rendering */
+  shape-rendering: geometricPrecision;
+  /* Prevent SVG scaling issues on Windows */
+  max-width: 100%;
+  height: auto;
+}
+
+/* Fix for Safari SVG rendering issues */
+@supports (-webkit-appearance: none) {
+  img[src$=".svg"] {
+    /* Force hardware acceleration */
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+    /* Improve rendering quality */
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+}
+
+/* Fix for Firefox SVG rendering */
+@-moz-document url-prefix() {
+  img[src$=".svg"] {
+    image-rendering: -moz-crisp-edges;
+  }
+}
+
+/* ===== MOBILE LIGHTBOX: TikTok-Style Full Screen ===== */
+
+/* Full viewport on mobile, including iOS address bar quirks */
+.lb-root {
+  width: 100vw;
+  height: 100svh;           /* modern iOS/Android */
+}
+
+@supports not (height: 100svh) {
+  .lb-root { 
+    height: 100dvh;  /* fallback for older browsers */
+  }
+}
+
+/* Respect notches/home indicators */
+.sa-top { 
+  padding-top: env(safe-area-inset-top); 
+}
+
+.sa-bottom { 
+  padding-bottom: env(safe-area-inset-bottom); 
+}
+
+/* Media stage = full-bleed canvas */
+.lb-stage {
+  position: relative;
+  width: 100vw;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+/* Media fills stage; switch contain/cover via a class */
+.lb-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;  /* no crop by default */
+  z-index: 1;          /* ensure media shows above background */
+}
+
+.lb-media.fill { 
+  object-fit: cover;  /* TikTok full-bleed style */
+}
+
+/* Ensure images are visible on mobile */
+.lb-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: inherit;
+}
+
+/* Overlay controls with smooth transitions */
+.lb-controls {
+  transition: opacity 0.3s ease-in-out;
+}
+
+.lb-controls.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Mobile-optimized control positioning */
+.lb-nav-button {
+  @apply absolute top-1/2 -translate-y-1/2 z-10 text-white text-3xl p-3 hover:bg-white/10 rounded-full transition-colors;
+}
+
+.lb-nav-left {
+  left: 0.5rem;
+}
+
+.lb-nav-right {
+  right: 0.5rem;
+}
+
+/* Lightbox rotation wrapper */
+.lb-img-wrap {
+  display: inline-block;
+  transform-origin: center;
+}
+
+.rotate-90-wrap {
+  transform: rotate(90deg);
+}
+
+/* Only cap desktop images that don't use full-stage layout */
+.lb-img-wrap > img:not(.lb-media) {
+  display: block;
+  max-width: 85vw;
+  max-height: 85vh;
+  object-fit: contain;
+}
+
+/* ===== RAW EVENTS: CSS Hardening for Touch Reliability ===== */
+/* Make the stage friendly to TikTok-style vertical swipes while keeping horizontal scroll/pinch */
+.lb-stage {
+  touch-action: pan-x pinch-zoom;  /* Allow horizontal pan and pinch, own vertical */
+  overscroll-behavior: contain;    /* Block pull-to-refresh & rubber-banding */
+}
+
+/* Media elements should not interfere with stage swipe detection */
+#lightbox-media-area .lb-media,
+#lightbox-media-area video {
+  overscroll-behavior: contain;    /* Block pull-to-refresh & rubber-banding */
+}
+
+/* Hide scrollbars utility */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ---------- Unified, themeable scrollbar (use: `scrollbar`) ---------- */
+@layer utilities {
+  .scrollbar {
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
+    --sb-track: #f3f4f6;
+    --sb-thumb: #d1d5db;
+    --sb-thumb-hover: #9ca3af;
+  }
+  .scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scrollbar::-webkit-scrollbar-track { background: var(--sb-track); border-radius: 4px; }
+  .scrollbar::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 4px; }
+  .scrollbar::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); }
+  /* Reusable modal scroll util */
+  .modalScroll { overscroll-behavior: contain; }
+}
+
+/* Dialog container for container queries & seam fixes */
+.rsvp-dialog {
+  container-type: inline-size;      /* enables CSS container queries if you add them later */
+  transform: translateZ(0);         /* sub-pixel seam fix without killing borders globally */
+  backface-visibility: hidden;
+}
+
+/* Safe-area friendly footer helper */
+.safe-footer { 
+  padding-bottom: max(1rem, env(safe-area-inset-bottom)); 
+  /* Temporary: Make it more visible for testing */
+  background-color: rgba(255, 0, 0, 0.1);
+  border-top: 2px solid red;
+}
+
+/* ensure our lightbox media can't exceed viewport */
+.lb-media-clamp {
+  max-width: 90vw;
+  max-height: 80vh;
+}
+
+/* Custom scrollbar for event details */
+.event-details-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+.event-details-scrollbar::-webkit-scrollbar-track {
+  background: #f3f4f6;
+  border-radius: 2px;
+}
+.event-details-scrollbar::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 2px;
+}
+.event-details-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+/* Custom line-clamp utilities for text truncation */
+.line-clamp-1 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.line-clamp-2 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.line-clamp-3 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.line-clamp-4 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+/* Event Card specific fixes */
+.event-card {
+  border-left: none !important;
+  border-right: none !important;
+}
+
+.event-card::before,
+.event-card::after {
+  display: none !important;
+}
+
+/* Ensure no green lines appear */
+.event-card * {
+  border-left: none !important;
+  border-right: none !important;
+}
+
+/* Additional aggressive fixes for green lines */
+.event-card,
+.event-card > *,
+.event-card > * > * {
+  border-left: none !important;
+  border-right: none !important;
+  border-left-color: transparent !important;
+  border-right-color: transparent !important;
+}
+
+/* Remove any pseudo-elements that might cause green lines */
+.event-card::before,
+.event-card::after,
+.event-card > *::before,
+.event-card > *::after {
+  display: none !important;
+  content: none !important;
+  border: none !important;
+}
+
+/* Ensure no left borders on any child elements */
+.event-card div,
+.event-card span,
+.event-card button,
+.event-card h3,
+.event-card p {
+  border-left: none !important;
+  border-right: none !important;
+}
+
+/* Custom scrollbar styles */
+.scrollbar-thin {
+  scrollbar-width: thin;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 3px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Custom scrollbar for purple theme */
+.scrollbar-thumb-purple-300::-webkit-scrollbar-thumb {
+  background: #c4b5fd;
+}
+
+.scrollbar-thumb-purple-300::-webkit-scrollbar-thumb:hover {
+  background: #a78bfa;
+}
+
+.scrollbar-track-purple-100::-webkit-scrollbar-track {
+  background: #f3e8ff;
+}
+
+/* Custom scrollbar for guest table */
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.custom-scrollbar::-webkit-scrollbar-corner {
+  background: #f1f5f9;
+}
+
+/* Custom tooltip styles */
+.tooltip-container {
+  z-index: 9999;
+  max-width: 300px;
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+}
+
+/* Calendar tooltip positioning fix */
+.rbc-calendar .tooltip-container {
+  position: absolute !important;
+  transform: translateX(-50%) !important;
+  margin-top: -8px !important;
+  z-index: 99999 !important;
+}
+
+/* Ensure calendar events can show tooltips */
+.rbc-event {
+  position: relative !important;
+  z-index: 1 !important;
+}
+
+/* Calendar enhancements */
+.rbc-calendar {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.rbc-event {
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.rbc-today {
+  background-color: rgba(242, 81, 41, 0.1);
+}
+
+.rbc-toolbar button {
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.rbc-toolbar button:hover {
+  background-color: rgba(242, 81, 41, 0.1);
+}
+
+.rbc-toolbar button.rbc-active {
+  background-color: #F25129;
+  color: white;
+}
+
+/* Line clamp utility */
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Phone Input Styling */
+.phone-input .PhoneInputInput {
+  border: none !important;
+  outline: none !important;
+  font-size: 16px;
+  background: transparent;
+}
+
+.phone-input .PhoneInputCountrySelect {
+  border: none !important;
+  outline: none !important;
+  background: transparent;
+  margin-right: 8px;
+}
+
+/* reCAPTCHA container */
+#recaptcha-container {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  opacity: 0;
+}
+
+/* Fix for phone input focus states */
+.phone-input:focus-within {
+  ring: 2px;
+  ring-color: rgb(147 51 234);
+  border-color: transparent;
+}
+
+/* Finger Preview Grid - disable scroll while previewing */
+.previewing {
+  touch-action: none;
+}
+
+/* Use the unified `.scrollbar` utility instead of a bespoke class */
+.rsvp-modal-scrollbar { @apply scrollbar; }
+
+/* Safari SVG Logo Fix */
+/* Ensure SVG logos display properly in Safari */
+.safari-logo-fix {
+  /* Force proper rendering in Safari */
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  /* Ensure the logo appears with proper colors */
+  filter: brightness(1.1) contrast(1.05);
+}
+
+/* Specific fix for SVG elements in Safari */
+@supports (-webkit-appearance: none) {
+  .safari-logo-fix {
+    /* Safari-specific fixes */
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+}
+
+/* Dynamic Hero Image Carousel Styles */
+.hero-carousel-container {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-carousel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* Hero carousel styles - now using Tailwind classes for better control */
+.hero-carousel-container {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-carousel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* CSS-only fallback animation (disabled when JS is active) */
+.hero-carousel.no-js .hero-slide {
+  opacity: 0;
+  animation: heroCarouselFallback 48s infinite;
+}
+
+.hero-carousel.no-js .hero-slide:nth-child(1) { animation-delay: 0s; }
+.hero-carousel.no-js .hero-slide:nth-child(2) { animation-delay: 4s; }
+.hero-carousel.no-js .hero-slide:nth-child(3) { animation-delay: 8s; }
+.hero-carousel.no-js .hero-slide:nth-child(4) { animation-delay: 12s; }
+.hero-carousel.no-js .hero-slide:nth-child(5) { animation-delay: 16s; }
+.hero-carousel.no-js .hero-slide:nth-child(6) { animation-delay: 20s; }
+.hero-carousel.no-js .hero-slide:nth-child(7) { animation-delay: 24s; }
+.hero-carousel.no-js .hero-slide:nth-child(8) { animation-delay: 28s; }
+.hero-carousel.no-js .hero-slide:nth-child(9) { animation-delay: 32s; }
+.hero-carousel.no-js .hero-slide:nth-child(10) { animation-delay: 36s; }
+.hero-carousel.no-js .hero-slide:nth-child(11) { animation-delay: 40s; }
+.hero-carousel.no-js .hero-slide:nth-child(12) { animation-delay: 44s; }
+
+@keyframes heroCarouselFallback {
+  0%, 7.5% {
+    opacity: 1;
+  }
+  8.33%, 100% {
+    opacity: 0;
+  }
+}
+
+/* Sparkles Overlay */
+.sparkles-overlay {
+  background-image: 
+    radial-gradient(circle at 20% 80%, rgba(255, 255, 255, 0.3) 1px, transparent 1px),
+    radial-gradient(circle at 80% 20%, rgba(255, 255, 255, 0.3) 1px, transparent 1px),
+    radial-gradient(circle at 40% 40%, rgba(255, 255, 255, 0.2) 1px, transparent 1px);
+  background-size: 50px 50px, 80px 80px, 120px 120px;
+  animation: sparkle 3s ease-in-out infinite;
+}
+
+@keyframes sparkle {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* Enhanced hover effects */
+.hero-carousel-container:hover .hero-slide.active {
+  transform: scale(1.02);
+  transition: all 0.3s ease-out;
+}
+
+.hero-carousel-container:hover .sparkles-overlay {
+  animation-play-state: paused;
+  opacity: 0.8;
+}
+
+/* Respect user's motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide {
+    animation: none;
+    opacity: 1;
+    transform: scale(1);
+    transition: opacity 0.3s ease;
+  }
+  
+  .hero-slide:not(:first-child) {
+    display: none;
+  }
+  
+  .sparkles-overlay {
+    animation: none;
+  }
+  
+  .hero-carousel-container:hover .hero-slide.active {
+    transform: scale(1);
+  }
+}
+
+/* ===================================================================== */
+/* PRINT STYLES FOR CLEAN 1-TICKET-PER-PAGE PDF PASS EXPORT               */
+/* Ensures saving/downloading passes yields exactly N pages for N tickets */
+/* ===================================================================== */
+@media screen {
+  #printable-tickets-root {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  /* Only while a ticket pass is open (other prints, like the payment receipt, print the page as usual) */
+  html:has(#printable-tickets-root),
+  body:has(> #printable-tickets-root) {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Take the website and the modal out of the layout so they add no blank pages */
+  body:has(> #printable-tickets-root) > *:not(#printable-tickets-root) {
+    display: none !important;
+  }
+
+  #printable-tickets-root {
+    display: block !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  .printable-pass-page {
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    min-height: 96vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 12mm 6mm !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .printable-pass-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  .print-ticket-wrapper {
+    transform: scale(1) !important;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15) !important;
+    border-radius: 24px !important;
+    overflow: hidden !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+

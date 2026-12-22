@@ -1,0 +1,57 @@
+{
+  "name": "Moms Fitness Mojo",
+  "short_name": "Mojo Fitness",
+  "description": "A fitness community for moms to connect, share, and grow together",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#F25129",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "en-US",
+  "categories": ["fitness", "lifestyle", "community"],
+  "icons": [
+    {
+      "src": "/assets/logo/android-chrome-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/logo/android-chrome-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/logo/apple-touch-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/logo/square-logo.svg",
+      "sizes": "800x800",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Events",
+      "short_name": "Events",
+      "description": "View upcoming fitness events",
+      "url": "/events",
+      "icons": [{ "src": "/logo-small.png", "sizes": "96x96" }]
+    },
+    {
+      "name": "Media",
+      "short_name": "Media",
+      "description": "Browse fitness media and content",
+      "url": "/media",
+      "icons": [{ "src": "/logo-small.png", "sizes": "96x96" }]
+    }
+  ],
+  "related_applications": [],
+  "prefer_related_applications": false
+}

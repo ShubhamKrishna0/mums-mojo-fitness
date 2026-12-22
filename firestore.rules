@@ -1,0 +1,1541 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function userDoc() {
+      return isSignedIn() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+    }
+    
+    // Admin comes from a custom claim or users.role, which members cannot change themselves.
+    // Do not trust other profile fields here (e.g. isAdmin): members can write their own profile.
+    function isAdmin() {
+      return (request.auth != null && (request.auth.token.role == 'admin' || request.auth.token.admin == true)) ||
+             (userDoc() != null && userDoc().role == 'admin');
+    }
+    
+    function isMember() {
+      return userDoc() != null && userDoc().role == 'member' && userDoc().get('status', '') != 'deactivated';
+    }
+
+    function isApprovedUser() {
+      return userDoc() != null && (!('status' in userDoc()) || userDoc().status == 'approved');
+    }
+
+    function isTrainer() {
+      return userDoc() != null && userDoc().role == 'trainer';
+    }
+
+    function isEventOrganizer(eventId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/events/$(eventId)) && (
+        get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+        (('organizers' in get(/databases/$(database)/documents/events/$(eventId)).data) &&
+         (get(/databases/$(database)/documents/events/$(eventId)).data.organizers[request.auth.uid] == true))
+      );
+    }
+    
+    // Enhanced user blocking functions
+    function isUserBlockedFromRsvp(userId) { 
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        ('blockedFromRsvp' in get(/databases/$(database)/documents/users/$(userId)).data) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.blockedFromRsvp == true; 
+    }
+    
+    function isUserBlocked(currentUserId, targetUserId) {
+      let blockDoc = get(/databases/$(database)/documents/userBlocks/$(currentUserId + '_' + targetUserId));
+      return blockDoc != null && blockDoc.data.isActive == true;
+    }
+    
+    function isUserBlockedBy(currentUserId, targetUserId) {
+      let blockDoc = get(/databases/$(database)/documents/userBlocks/$(targetUserId + '_' + currentUserId));
+      return blockDoc != null && blockDoc.data.isActive == true;
+    }
+    
+    // Check if users can interact (not blocked by each other)
+    function canInteract(currentUserId, targetUserId) {
+      return currentUserId == targetUserId || 
+        (!isUserBlocked(currentUserId, targetUserId) && !isUserBlockedBy(currentUserId, targetUserId));
+    }
+    
+    // Phone number utilities (may be used in future rules)
+    function tokenPhone() { 
+      return isSignedIn() ? request.auth.token.phone_number : null; 
+    }
+    
+    function isBlockedPhone() {
+      // .get(): users who signed in without a phone number have no phone_number claim at all
+      return isSignedIn() && request.auth.token.get('phone_number', '') == "+10000000000";
+    }
+    
+    function isNonEmptyString(v) {
+      return v is string && v.size() > 0;
+    }
+    
+    function isUrlLike(v) {
+      return v is string && v.size() <= 2048 && v.matches('https?://.*');
+    }
+
+    function isValidRating(r) {
+      return r is number && r >= 1 && r <= 5;
+    }
+
+    function isAllowedTestimonialStatus(status) {
+      return status == 'pending' || status == 'published' || status == 'rejected';
+    }
+    
+    function validAddress(m) {
+      return m is map && 
+        ('city' in m) && isNonEmptyString(m.city) && 
+        ('state' in m) && isNonEmptyString(m.state) && 
+        (!('street' in m) || m.street is string) && 
+        (!('postalCode' in m) || m.postalCode is string);
+    }
+    
+    function validSocial(m) {
+      return m is map && 
+        m.keys().hasOnly(['instagram','facebook','twitter','tiktok','youtube','website']) && 
+        (!('instagram' in m) || isUrlLike(m.instagram)) && 
+        (!('facebook' in m) || isUrlLike(m.facebook)) && 
+        (!('twitter' in m) || isUrlLike(m.twitter)) && 
+        (!('tiktok' in m) || isUrlLike(m.tiktok)) && 
+        (!('youtube' in m) || isUrlLike(m.youtube)) && 
+        (!('website' in m) || isUrlLike(m.website));
+    }
+    
+    function validUserProfileData(newData) {
+      return (!('displayName' in newData) || isNonEmptyString(newData.displayName)) && 
+        (!('email' in newData) || newData.email is string) && 
+        (!('photoURL' in newData) || isUrlLike(newData.photoURL)) && 
+        (!('about' in newData) || (newData.about is string && newData.about.size() <= 1000)) && 
+        (!('age' in newData) || (newData.age is number && newData.age >= 13 && newData.age <= 120)) && 
+        (!('address' in newData) || validAddress(newData.address)) && 
+        (!('social' in newData) || validSocial(newData.social)) &&
+        (!('fcmToken' in newData) || (newData.fcmToken is string && newData.fcmToken.size() > 0));
+    }
+    
+    // Enhanced event validation
+    function validEventData(newData) {
+      return isNonEmptyString(newData.title) && 
+        newData.title.size() <= 200 &&
+        isNonEmptyString(newData.description) && 
+        newData.description.size() <= 10000 &&
+        newData.startAt is timestamp &&
+        (!('endAt' in newData) || newData.endAt is timestamp) &&
+        (!('tags' in newData) || (newData.tags is list && newData.tags.size() <= 10)) &&
+        (!('location' in newData) || isNonEmptyString(newData.location)) &&
+        (!('maxAttendees' in newData) || (newData.maxAttendees is number && newData.maxAttendees > 0)) &&
+        (!('attendingCount' in newData) || (newData.attendingCount is number && newData.attendingCount >= 0)) &&
+        (!('waitlistCount' in newData) || (newData.waitlistCount is number && newData.waitlistCount >= 0)) &&
+        (!('invitedUserIds' in newData) || (newData.invitedUserIds is list && newData.invitedUserIds.size() <= 100)) &&
+        (!('titleLower' in newData) || isNonEmptyString(newData.titleLower)) &&
+        (!('allDay' in newData) || newData.allDay is bool) &&
+        (!('imageUrl' in newData) || (newData.imageUrl is string || newData.imageUrl == null)) &&
+        (!('visibility' in newData) || newData.visibility in ['public', 'truly_public', 'members', 'private']) &&
+        (!('status' in newData) || newData.status in ['scheduled', 'canceled', 'postponed', 'draft']) &&
+        (!('isReadOnly' in newData) || newData.isReadOnly is bool);
+    }
+
+    // =========================
+    // Event attendees (row-level): events/{eventId}/attendees/{userId}
+    // =========================
+    // Note: attendee document IDs may not equal the userId (e.g., random IDs). For collectionGroup queries,
+    // allow if the stored userId matches the requester as well.
+    match /events/{eventId}/attendees/{userId} {
+      allow read: if
+        isAdmin() ||
+        isEventOrganizer(eventId) ||
+        (isSignedIn() && (
+          request.auth.uid == userId ||          // doc id equals user id
+          resource.data.userId == request.auth.uid // doc data userId equals requester (collectionGroup-friendly)
+        ));
+      // Owners can write their own RSVP (by doc ID or stored userId); organizers and admins have full control.
+      // Firestore allows a request if ANY matching rule allows it, so this rule carries the same payment and
+      // seat guards as the nested attendees rule below; otherwise members could bypass them through it.
+      allow create, update: if isAdmin() || isEventOrganizer(eventId) || (isSignedIn() && (
+        request.auth.uid == userId ||
+        (resource != null && resource.data.userId == request.auth.uid) ||
+        request.resource.data.userId == request.auth.uid
+      ) && noPaymentForgery(eventId) && noOverbooking(eventId) && fairWaitlist() && rsvpAllowed());
+      allow delete: if isAdmin() || isEventOrganizer(eventId) || (isSignedIn() && (
+        request.auth.uid == userId || resource.data.userId == request.auth.uid
+      ) && ownerMayDeleteSpot(eventId, resource.data));
+    }
+
+    // A member's own write may not add or change payment proof, and may only mark a ticket 'paid' where no
+    // online payment is due (settleFreeAttendees does it server-side otherwise).
+    function noPaymentForgery(eventId) {
+      return resource == null
+        ? (!request.resource.data.keys().hasAny(['paymentTransactionId', 'settledFree', 'price']) &&
+           selfSettleAllowed(eventId, request.resource.data))
+        : (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paymentTransactionId', 'price', 'settledFree']) &&
+           (resource.data.get('paymentStatus', 'unpaid') == 'paid' || selfSettleAllowed(eventId, request.resource.data)));
+    }
+
+    // A member's own write may not take a seat the event does not have: booking or switching to 'going'
+    // needs a free seat (the app waitlists people who do not fit, src/services/attendeeService.ts).
+    // Someone already going keeps their seat; waitlist promotions run on the server.
+    function noOverbooking(eventId) {
+      return (resource != null && resource.data.get('rsvpStatus', '') == 'going') ||
+        !takesSeat(eventId, request.resource.data) || hasFreeSeat(eventId);
+    }
+
+    // A member's own write may not pick their place on the waitlist (the queue: src/utils/waitlist.ts). Only the
+    // server numbers it (waitlistPosition), and joining records the time of the write as the join time, with no
+    // number left over from an earlier stay.
+    function fairWaitlist() {
+      let d = request.resource.data;
+      let changed = resource == null ? d.keys() : d.diff(resource.data).affectedKeys();
+      let joins = d.get('rsvpStatus', '') == 'waitlisted' &&
+        (resource == null || resource.data.get('rsvpStatus', '') != 'waitlisted');
+      return (!changed.hasAny(['waitlistPosition']) || d.waitlistPosition == null) &&
+        (!changed.hasAny(['waitlistJoinedAt']) || d.waitlistJoinedAt == request.time) &&
+        (!changed.hasAny(['originalWaitlistJoinedAt']) || d.originalWaitlistJoinedAt == request.time) &&
+        (!joins || (d.get('waitlistJoinedAt', null) == request.time &&
+                    d.get('originalWaitlistJoinedAt', null) == request.time &&
+                    d.get('waitlistPosition', null) == null));
+    }
+
+    // A member an admin blocked from RSVPs (Admin → Members) cannot book or join a waitlist; they can still
+    // cancel or edit what they already have.
+    function rsvpAllowed() {
+      let d = request.resource.data;
+      let joining = d.get('rsvpStatus', '') in ['going', 'waitlisted'] &&
+        (resource == null || resource.data.get('rsvpStatus', '') != d.get('rsvpStatus', ''));
+      return !joining || userDoc().get('blockedFromRsvp', false) != true;
+    }
+
+    // Mirrors canMemberCancelBooking (src/utils/cancellationPolicy.ts): unpaid spots can always go; a spot money
+    // was paid for can only be deleted when the event allows cancellation.
+    function ownerMayDeleteSpot(eventId, data) {
+      return !eventPaidOnline(eventId) ||
+        get(/databases/$(database)/documents/events/$(eventId)).data.get('pricing', {}).get('allowCancellation', true) != false ||
+        !attendeeMoneyPaid(data);
+    }
+
+    // Optional per-user mirror of attendances
+    match /users/{uid}/attendances/{eventId} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false; // maintained by backend only
+    }
+    
+    // Check if user is event creator
+    function isEventCreator(eventId) {
+      return isSignedIn() && 
+        exists(/databases/$(database)/documents/events/$(eventId)) &&
+        get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid;
+    }
+    
+    // Enhanced RSVP validation functions
+    function validRSVPData(data) {
+      return data is map &&
+        ('eventId' in data) && isNonEmptyString(data.eventId) &&
+        ('userId' in data) && isNonEmptyString(data.userId) &&
+        ('status' in data) && data.status in ['going', 'not-going', 'waitlisted', 'cancelled'] &&
+        (!('adults' in data) || (data.adults is number && data.adults >= 0)) &&
+        // childCounts can be:
+        //  (A) list of maps: [{ageGroup:'0-2', count:1}, ...] (max 4), OR
+        //  (B) map keyed by age group: {'0-2':1,'3-5':0,'6-10':2,'11':0}
+        (!('childCounts' in data) ||
+          (data.childCounts is list &&
+           data.childCounts.size() <= 4 &&
+           data.childCounts.size() >= 0 &&
+           (data.childCounts.size() == 0 ||
+             (data.childCounts[0] is map &&
+              ('ageGroup' in data.childCounts[0]) &&
+              ('count' in data.childCounts[0])))) ||
+          (data.childCounts is map)) &&
+        (!('guests' in data) || (data.guests is list && data.guests.size() <= 20)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        (!('displayName' in data) || (data.displayName is string || data.displayName == null)) &&
+        (!('email' in data) || (data.email is string || data.email == null));
+    }
+    
+    // A 'going' attendee takes a seat on free / pay-at-door events, and on events paid online once paid
+    // (same rule as countConfirmedAttendees in functions/src/seatRules.ts). Unpaid spots on paid events
+    // are limited when paying (createPaymentIntent / createGuestPaymentIntent).
+    function takesSeat(eventId, data) {
+      return data.get('rsvpStatus', '') == 'going' &&
+        (!eventPaidOnline(eventId) || data.get('paymentStatus', 'unpaid') == 'paid');
+    }
+
+    // The event has a free seat: no limit set, or attendingCount (kept by the booking transaction and the
+    // onAttendeeChange recount) is below maxAttendees
+    function hasFreeSeat(eventId) {
+      let e = get(/databases/$(database)/documents/events/$(eventId)).data;
+      let max = e.get('maxAttendees', null);
+      return max == null || max <= 0 || e.get('attendingCount', 0) < max;
+    }
+
+    // Event charges online (Stripe/Zelle) rather than being free or pay-at-door
+    function eventPaidOnline(eventId) {
+      let pricing = get(/databases/$(database)/documents/events/$(eventId)).data.get('pricing', null);
+      return pricing != null &&
+        pricing.get('payThere', false) != true &&
+        (pricing.get('requiresPayment', false) == true || pricing.get('eventSupportAmount', 0) > 0);
+    }
+
+    // Members may mark an attendee 'paid' only on events that do not charge online (free / pay at door).
+    // On paid events, 'paid' is written only by the server: the Stripe webhook for real payments and the
+    // settleFreeAttendees callable for $0 tickets (both use the Admin SDK, which bypasses these rules).
+    function selfSettleAllowed(eventId, data) {
+      return data.get('paymentStatus', 'unpaid') != 'paid' || !eventPaidOnline(eventId);
+    }
+
+    // Money actually changed hands for this attendee (card/admin payment, or Zelle sent for approval)
+    function attendeeMoneyPaid(data) {
+      return data.get('paymentTransactionId', null) != null ||
+        data.get('paymentStatus', 'unpaid') == 'waiting_for_approval' ||
+        (data.get('paymentStatus', 'unpaid') == 'paid' && data.get('settledFree', false) != true);
+    }
+
+    // Enhanced attendee validation functions
+    function validAttendeeData(data) {
+      return data is map &&
+        // eventId is optional for updates (it's in the path), required for creates
+        (!('eventId' in data) || (('eventId' in data) && isNonEmptyString(data.eventId))) &&
+        ('userId' in data) && (data.userId is string || data.userId == null) &&
+        ('attendeeType' in data) && data.attendeeType in ['primary', 'family_member', 'guest', 'real', 'ghost', 'offline_paid', 'vip', 'sponsor', 'volunteer', 'early_bird', 'group_booking'] &&
+        ('relationship' in data) && data.relationship in ['self', 'spouse', 'child', 'guest'] &&
+        ('name' in data) && isNonEmptyString(data.name) && data.name.size() >= 2 &&
+        ('ageGroup' in data) && data.ageGroup in ['0-2', '3-5', '6-10', '11+', 'adult'] &&
+        ('rsvpStatus' in data) && data.rsvpStatus in ['going', 'not-going', 'waitlisted'] &&
+        (!('familyMemberId' in data) || (data.familyMemberId is string || data.familyMemberId == null));
+    }
+    
+    // Validation function for attendee updates (supports partial updates)
+    // Note: request.resource.data contains merged document (existing + updated fields)
+    // This validation ensures that required fields exist (from existing doc) and new fields are valid
+    function validAttendeeUpdateData(data) {
+      return data is map &&
+        // eventId is optional for updates (it's in the path)
+        (!('eventId' in data) || (('eventId' in data) && isNonEmptyString(data.eventId))) &&
+        // userId must exist (from existing document)
+        ('userId' in data) && (data.userId is string || data.userId == null) &&
+        // attendeeType must exist (from existing document)
+        ('attendeeType' in data) && data.attendeeType in ['primary', 'family_member', 'guest', 'real', 'ghost', 'offline_paid', 'vip', 'sponsor', 'volunteer', 'early_bird', 'group_booking'] &&
+        // relationship must exist (from existing document)
+        ('relationship' in data) && data.relationship in ['self', 'spouse', 'child', 'guest'] &&
+        // name must exist (from existing document)
+        ('name' in data) && isNonEmptyString(data.name) && data.name.size() >= 2 &&
+        // ageGroup must exist (from existing document)
+        ('ageGroup' in data) && data.ageGroup in ['0-2', '3-5', '6-10', '11+', 'adult'] &&
+        // rsvpStatus must exist (can be from existing doc or updated)
+        ('rsvpStatus' in data) && data.rsvpStatus in ['going', 'not-going', 'waitlisted'] &&
+        // familyMemberId is optional
+        (!('familyMemberId' in data) || (data.familyMemberId is string || data.familyMemberId == null));
+    }
+    
+    // Simplified validation for bulk attendee data
+    function validBulkAttendeeData(data) {
+      return data is map &&
+        ('userId' in data) && (data.userId is string || data.userId == null) &&
+        ('attendeeType' in data) && data.attendeeType in ['real', 'ghost', 'offline_paid', 'vip', 'sponsor', 'volunteer', 'early_bird', 'group_booking', 'family_member'] &&
+        ('name' in data) && isNonEmptyString(data.name) && data.name.size() >= 2 &&
+        ('rsvpStatus' in data) && data.rsvpStatus in ['going', 'not-going', 'waitlisted'] &&
+        ('createdAt' in data) && data.createdAt is timestamp &&
+        ('updatedAt' in data) && data.updatedAt is timestamp &&
+        ('isDeleted' in data) && data.isDeleted is bool;
+    }
+    
+    function validStatusHistory(history) {
+      return history is list && 
+         history.size() > 0 && 
+         history[0] is map &&
+         history[0].status is string &&
+         history[0].status in ['going', 'not-going'] &&
+         history[0].changedAt is timestamp && // Firestore converts Date to timestamp automatically
+         history[0].changedBy is string;
+    }
+    
+    // --- USERS ---
+    match /users/{userId} {
+      allow read: if isSignedIn() || 
+        // Allow public read for basic user info (same as shown in events)
+        (resource != null && resource.data.keys().hasOnly(['displayName', 'photoURL', 'displayNameLower', 'firstName', 'lastName'])) ||
+        // Allow unauthenticated read for phone number validation during login
+        (resource != null && 'phoneNumber' in resource.data);
+      allow create: if isSignedIn() && 
+        request.auth.uid == userId && 
+        (!('role' in request.resource.data) || (request.resource.data.role == 'member' && !isBlockedPhone())) && 
+        (!('status' in request.resource.data) || request.resource.data.status == 'pending') &&
+        !request.resource.data.keys().hasAny(['isAdmin', 'isTrainer', 'approvedAt', 'approvedBy', 'rejectedAt', 'rejectedBy', 'rejectionReason']) &&
+        request.resource.data.get('blockedFromRsvp', false) == false &&
+        validUserProfileData(request.resource.data);
+      allow update: if isSignedIn() && (
+        (request.auth.uid == userId && 
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'approvedAt', 'approvedBy', 'rejectedAt', 'rejectedBy', 'rejectionReason', 'isAdmin', 'isTrainer', 'blockedFromRsvp',
+           'statusBeforeDeactivation', 'deactivatedAt', 'deactivatedBy', 'deactivatedByName', 'deactivationReason', 'reactivatedAt', 'reactivatedBy']) && 
+         validUserProfileData(request.resource.data)) ||
+        (isAdmin() && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blockedFromRsvp', 'updatedAt', 'fcmToken']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['moderationSettings', 'updatedAt']) ||
+          // Approve / reject. Deactivating and reactivating go through adminSetAccountActive, which also
+          // switches sign-in off and on, so the status is never set to or moved off 'deactivated' here.
+          ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'approvedBy', 'updatedAt']) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rejectedAt', 'rejectedBy', 'rejectionReason', 'updatedAt'])) &&
+           request.resource.data.get('status', '') != 'deactivated' && resource.data.get('status', '') != 'deactivated')
+        ) &&
+         (!('fcmToken' in request.resource.data) || request.resource.data.fcmToken is string))
+      );
+      // A deactivated account keeps its profile so it can be reactivated (admins delete it from Admin → Members)
+      allow delete: if isSignedIn() && request.auth.uid == userId && resource.data.get('status', '') != 'deactivated';
+      
+      // --- FAMILY MEMBERS ---
+      match /familyMembers/{memberId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // --- WORKOUT PLANS ---
+      match /plans/{planId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // --- WORKOUT SESSIONS (COMPLETIONS) ---
+      match /sessions/{sessionId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // --- CHALLENGE MEMBERSHIPS ---
+      match /challengeMemberships/{challengeId} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow write: if isSignedIn() && isApprovedUser() && request.auth.uid == userId;
+      }
+
+      // --- SAVED / FAVORITE EVENTS ---
+      match /savedEvents/{eventId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // --- FOLLOWING HOSTS ---
+      match /followingHosts/{hostId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+    }
+    
+    // --- EVENT TEASERS ---
+    // Account deactivations, reactivations and deletions (written by functions/src/adminAccounts.ts)
+    match /account_actions/{actionId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /event_teasers/{teaserId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // --- USER BLOCKS ---
+    match /userBlocks/{blockId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.blockedByUserId || 
+        request.auth.uid == resource.data.blockedUserId ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.blockedByUserId;
+      allow update: if isSignedIn() && (
+        request.auth.uid == resource.data.blockedByUserId ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+    
+    // --- USER FOLLOWS & SOCIAL GRAPH ---
+    match /follows/{followId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.followerId;
+      allow update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.followerId;
+    }
+    
+    // --- BLOCK REPORTS ---
+    match /blockReports/{reportId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.reporterUserId ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.reporterUserId;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    // --- MANUAL FIXES (Admin System Tools) ---
+    match /manual_fixes/{fixId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    
+    // --- EVENTS (Enhanced) ---
+    match /events/{eventId} {
+      allow read: if
+        // Past events: always readable by everyone (for history)
+        (resource.data.startAt != null && resource.data.startAt < request.time) ||
+        // Public events: readable by everyone (query-friendly evaluation)
+        // Check both new 'visibility' field and legacy 'public' field
+        (resource.data.visibility == 'public' || 
+         resource.data.visibility == 'truly_public' ||
+         (!('visibility' in resource.data) && resource.data.public == true) ||
+         // Allow if visibility field doesn't exist and public field is true (legacy events)
+         (!('visibility' in resource.data) && 'public' in resource.data && resource.data.public == true)) ||
+        // Members-only events: visible to everyone (but only members can RSVP)
+        resource.data.visibility == 'members' ||
+        // Authenticated users can see events they're allowed to access
+        (isSignedIn() && (
+          // Event creator can see their own events
+          resource.data.createdBy == request.auth.uid ||
+          // Admin can see all events
+          isAdmin() ||
+          // Invited users can see private events (handle missing fields)
+          (('invitedUserIds' in resource.data) && request.auth.uid in resource.data.invitedUserIds) ||
+          // Legacy support: old invitedUsers field
+          (('invitedUsers' in resource.data) && request.auth.uid in resource.data.invitedUsers)
+        ));
+      
+      // Enhanced create/update/delete permissions
+      allow create: if isSignedIn() &&
+        // Standard creators: admins, trainers, or approved members
+        (isAdmin() || isTrainer() || (isMember() && isApprovedUser()) ||
+         // Allow any signed-in user to create truly_public events
+         request.resource.data.visibility == 'truly_public') &&
+        request.auth.uid == request.resource.data.createdBy &&
+        validEventData(request.resource.data);
+      
+      allow update: if isSignedIn() && 
+        (isAdmin() || isEventCreator(eventId) ||
+         // Allow users to update only specific fields for RSVP purposes
+         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendingCount', 'updatedAt'])));
+      
+      allow delete: if isSignedIn() && 
+        (isAdmin() || isEventCreator(eventId));
+      
+      // Enhanced RSVP management with blocking support
+      match /rsvps/{userId} {
+        allow read: if isSignedIn();
+        
+        allow create: if (isAdmin() || (isMember() && isApprovedUser())) && 
+          request.auth.uid == userId && 
+          request.resource.data.eventId == eventId &&
+          request.resource.data.userId == userId &&
+          // Simple permission check: allow RSVP if user can see the event
+          (
+            // Public events: approved members can RSVP
+            get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'public' ||
+            get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'truly_public' ||
+            // Members-only events: only approved members can RSVP (non-members can see but not RSVP)
+            (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'members' && isMember() && isApprovedUser()) ||
+            // Event creator can always RSVP
+            request.auth.uid == get(/databases/$(database)/documents/events/$(eventId)).data.createdBy ||
+            // Invited users can RSVP to private events
+            (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'private' && 
+             request.auth.uid in get(/databases/$(database)/documents/events/$(eventId)).data.invitedUserIds)
+          );
+        
+        allow update: if (isAdmin() || (isMember() && isApprovedUser())) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          request.resource.data.eventId == eventId &&
+          request.resource.data.userId == userId &&
+          validRSVPData(request.resource.data);
+        
+        // Enhanced: Allow admins to modify any RSVP
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == userId || isAdmin());
+      }
+
+      // Attendees subcollection - SECURE VERSION
+      match /attendees/{attendeeId} {
+        // Readable where the event is visible to the reader: anyone for public events (guests read their own
+        // booking signed out), members for members-only events, invitees for private events.
+        allow read: if
+          (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'public' ||
+           get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'truly_public' ||
+           (!('visibility' in get(/databases/$(database)/documents/events/$(eventId)).data) &&
+            get(/databases/$(database)/documents/events/$(eventId)).data.public == true)) ||
+          (isSignedIn() && (
+            get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+            isAdmin() ||
+            resource.data.userId == request.auth.uid ||
+            (isMember() && get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'members') ||
+            (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'private' &&
+             request.auth.uid in get(/databases/$(database)/documents/events/$(eventId)).data.get('invitedUserIds', []))
+          ));
+        
+        // Users can create attendees for events they have access to
+        allow create: if isSignedIn() && isApprovedUser() &&
+          validAttendeeData(request.resource.data) &&
+          // Payment proof is written only by the server; members may not self-settle paid tickets
+          (isAdmin() || get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+           (!request.resource.data.keys().hasAny(['paymentTransactionId', 'settledFree', 'price']) && selfSettleAllowed(eventId, request.resource.data))) &&
+          // A new seat needs a free one (noOverbooking); the organizer and admins may overbook
+          (isAdmin() || get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+           (noOverbooking(eventId) && fairWaitlist() && rsvpAllowed())) &&
+          (
+            // Event creator can add attendees (including bulk uploads)
+            get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+            // Admin can add attendees (including bulk uploads)
+            isAdmin() ||
+            // Bulk upload attendees (offline_paid, ghost, etc.) - allow if user is event creator or admin
+            (request.resource.data.userId == null && 
+             (get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid || isAdmin())) ||
+            // Regular users can add their own attendees
+            (request.resource.data.userId == request.auth.uid &&
+             (// Users can add attendees to public events (with fallback for legacy events)
+              (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'public' ||
+               get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'truly_public' ||
+               (!('visibility' in get(/databases/$(database)/documents/events/$(eventId)).data) && 
+                get(/databases/$(database)/documents/events/$(eventId)).data.public == true)) ||
+              // Members can add attendees to members-only events (only approved members can RSVP)
+              (isMember() && isApprovedUser() && get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'members') ||
+              // Invited users can add attendees to private events
+              (get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'private' && 
+               request.auth.uid in get(/databases/$(database)/documents/events/$(eventId)).data.invitedUserIds) ||
+              // CRITICAL FALLBACK: Allow any authenticated member to create their own primary attendees
+              // This ensures RSVP works even if event visibility is not properly configured
+              (isMember() && request.resource.data.attendeeType == 'primary') ||
+              // FINAL FALLBACK: Allow any authenticated user to create their own primary attendees
+              // This is a catch-all to ensure RSVP works even if user role/event visibility is misconfigured
+              (isSignedIn() && request.resource.data.attendeeType == 'primary')
+            )) ||
+            // Enhanced fallback: Allow authenticated users to add family members to ANY event
+            // This ensures family member addition works even if event visibility/permissions are misconfigured
+            (isSignedIn() && request.resource.data.attendeeType == 'family_member' && request.resource.data.userId == request.auth.uid) ||
+            // FINAL FALLBACK: Allow any authenticated user to create their own primary attendees as last resort
+            // This ensures RSVP works even if all other checks fail
+            (isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.attendeeType == 'primary')
+          );
+        
+        // TEMPORARY RULE REMOVED - Security vulnerability fixed
+        
+        // Users can update their own attendees, event creators can update all attendees, admins can update any
+        // Admins can update without validation
+        allow update: if isSignedIn() && isAdmin();
+        
+        // Non-admin updates require validation
+        allow update: if isSignedIn() && isApprovedUser() && (
+          // User owns this attendee
+          request.resource.data.userId == request.auth.uid ||
+          // Event creator can update all attendees for their event
+          get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid
+        ) &&
+        // Members cannot forge payment: no touching payment proof, and no flipping an unpaid ticket to 'paid'
+        (get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paymentTransactionId', 'price', 'settledFree']) &&
+          (resource.data.get('paymentStatus', 'unpaid') == 'paid' || selfSettleAllowed(eventId, request.resource.data)))) && 
+        // Validate only fields that are being updated (partial updates allowed)
+        // request.resource.data contains merged document (existing + updated fields)
+        (!('eventId' in request.resource.data) || (('eventId' in request.resource.data) && isNonEmptyString(request.resource.data.eventId))) &&
+        (!('userId' in request.resource.data) || (request.resource.data.userId is string || request.resource.data.userId == null)) &&
+        (!('attendeeType' in request.resource.data) || (request.resource.data.attendeeType in ['primary', 'family_member', 'guest', 'real', 'ghost', 'offline_paid', 'vip', 'sponsor', 'volunteer', 'early_bird', 'group_booking'])) &&
+        (!('relationship' in request.resource.data) || (request.resource.data.relationship in ['self', 'spouse', 'child', 'guest'])) &&
+        (!('name' in request.resource.data) || (isNonEmptyString(request.resource.data.name) && request.resource.data.name.size() >= 2)) &&
+        (!('ageGroup' in request.resource.data) || (request.resource.data.ageGroup in ['0-2', '3-5', '6-10', '11+', 'adult'])) &&
+        (!('rsvpStatus' in request.resource.data) || (request.resource.data.rsvpStatus in ['going', 'not-going', 'waitlisted'])) &&
+        (!('familyMemberId' in request.resource.data) || (request.resource.data.familyMemberId is string || request.resource.data.familyMemberId == null)) &&
+        // Switching to 'going' (from not-going or the waitlist) needs a free seat (noOverbooking), so nobody
+        // can move themselves off the waitlist; promotions run on the server. The organizer and admins may overbook.
+        (isAdmin() ||
+         get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+         (noOverbooking(eventId) && fairWaitlist() && rsvpAllowed()));
+        
+        // Users can delete their own attendees, event creators can delete all attendees.
+        // On events that do not allow cancellation, members cannot delete a spot that money was paid for
+        // (mirrors canMemberCancelBooking in src/utils/cancellationPolicy.ts); unpaid spots can always go.
+        allow delete: if isSignedIn() && (
+          (resource.data.userId == request.auth.uid && (
+            !eventPaidOnline(eventId) ||
+            get(/databases/$(database)/documents/events/$(eventId)).data.get('pricing', {}).get('allowCancellation', true) != false ||
+            !attendeeMoneyPaid(resource.data)
+          )) ||
+          get(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid ||
+          isAdmin()
+        );
+      }
+
+      // Event comments
+      match /comments/{commentId} {
+        allow read: if
+          isAdmin() ||
+          (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+          (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved');
+
+        allow create: if isSignedIn() &&
+          isApprovedUser() &&
+          request.auth.uid == request.resource.data.authorId &&
+          (isNonEmptyString(request.resource.data.text) || ('mediaUrls' in request.resource.data && request.resource.data.mediaUrls is list)) &&
+          (!('text' in request.resource.data) || request.resource.data.text.size() <= 1000) &&
+          request.resource.data.keys().hasOnly(['authorId','authorName','text','mediaUrls','createdAt','threadLevel','parentCommentId','replyCount','moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues']) &&
+          (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['pending', 'approved']) &&
+          !isUserBlockedFromRsvp(request.auth.uid);
+
+        allow update: if isSignedIn() &&
+          (request.auth.uid == resource.data.authorId || isAdmin()) &&
+          (request.resource.data.diff(resource.data).changedKeys().hasOnly(['text','updatedAt']) ||
+           (isAdmin() && request.resource.data.diff(resource.data).changedKeys().hasOnly(['moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues','moderatedAt','moderatedBy'])));
+
+        allow delete: if isSignedIn() &&
+          (request.auth.uid == resource.data.authorId || isAdmin());
+
+        match /likes/{userId} {
+          allow read: if true;
+          allow create: if isSignedIn() &&
+            isApprovedUser() &&
+            request.auth.uid == userId &&
+            request.resource.data.keys().hasOnly(['userId','createdAt']) &&
+            request.resource.data.userId == userId;
+          allow update: if false;
+          allow delete: if isSignedIn() &&
+            (request.auth.uid == userId || isAdmin());
+        }
+
+        match /reactions/{userId_emoji} {
+          allow read: if true;
+          allow create: if isSignedIn() &&
+            isApprovedUser() &&
+            request.auth.uid == request.resource.data.userId &&
+            request.resource.data.keys().hasOnly(['userId','emoji','createdAt']) &&
+            request.resource.data.userId == request.auth.uid &&
+            request.resource.data.emoji in ['❤️','😂','😮','👍','👎','😢','😡'] &&
+            userId_emoji == request.resource.data.userId + '_' + request.resource.data.emoji;
+          allow update: if false;
+          allow delete: if isSignedIn() &&
+            (request.auth.uid == resource.data.userId || isAdmin());
+        }
+      }
+    }
+
+    // --- CHALLENGES ---
+    match /challenges/{challengeId} {
+      allow read: if true; // public listing for now
+      // Restrict creation to admins in production; allow members for beta
+      allow create: if isSignedIn() && isApprovedUser() && (isAdmin() || isMember());
+      allow update, delete: if isAdmin();
+
+      // Participants subcollection
+      match /participants/{userId} {
+        allow read: if true;
+        allow create: if isSignedIn() && isApprovedUser() && request.auth.uid == userId; // join
+        // Progress updates should be via Cloud Functions; lock direct writes to own doc minimal fields
+        allow update: if isSignedIn() && isApprovedUser() && request.auth.uid == userId;
+        allow delete: if isSignedIn() && isApprovedUser() && request.auth.uid == userId;
+      }
+    }
+    
+    // --- RSVPs Collection Group Access (for cross-event queries) ---
+    // Allow users to read/write their own RSVP docs across all events
+    match /{path=**}/rsvps/{rsvpId} {
+      allow read, get, list: if request.auth != null
+                              && (resource.data.userId == request.auth.uid || 
+                                  // Allow event creators to read RSVPs for their events
+                                  (resource.data.eventId != null && 
+                                   exists(/databases/$(database)/documents/events/$(resource.data.eventId)) &&
+                                   get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.createdBy == request.auth.uid));
+      
+      // Allow users to create/update their own RSVPs (delegated to subcollection rules)
+      allow create: if false; // Use specific subcollection rules instead
+      allow update: if false; // Use specific subcollection rules instead
+      allow delete: if false; // Use specific subcollection rules instead
+    }
+    
+    // --- POSTS ---
+    match /posts/{postId} {
+      allow read: if 
+        // Admins can see all posts
+        (isSignedIn() && isAdmin()) ||
+        // Authors can see their own posts (even if pending)
+        (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+        // Others can only see approved posts
+        ((!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved') &&
+         ((('isPublic' in resource.data) && resource.data.isPublic == true) || 
+          (isSignedIn() && isApprovedUser())));
+      
+      allow create: if isSignedIn() && 
+        isApprovedUser() &&
+        request.auth.uid == request.resource.data.authorId &&
+        !isUserBlockedFromRsvp(request.auth.uid) &&
+        // CRITICAL: Client cannot set moderationStatus to 'approved' - only server can
+        // Client can set 'pending' or leave it unset (server will set it)
+        (!('moderationStatus' in request.resource.data) || 
+         request.resource.data.moderationStatus == 'pending') &&
+        // Client cannot set serverModerated flag
+        !('serverModerated' in request.resource.data);
+      
+      allow update, delete: if isSignedIn() && 
+        (request.auth.uid == resource.data.authorId || isAdmin());
+      
+      match /likes/{userId} {
+        allow read: if true;
+        allow create: if isSignedIn() && 
+          isApprovedUser() &&
+          request.auth.uid == userId && 
+          request.resource.data.keys().hasOnly(['userId','createdAt']) && 
+          request.resource.data.userId == userId;
+        allow update: if false;
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == userId || isAdmin());
+      }
+
+      // Post reactions (one per user): posts/{postId}/reactions/{userId}
+      // Stores a single selected reaction type for each user.
+      match /reactions/{userId} {
+        allow read: if true;
+
+        allow create: if isSignedIn() &&
+          isApprovedUser() &&
+          request.auth.uid == userId &&
+          request.resource.data.userId == userId &&
+          request.resource.data.keys().hasOnly(['userId','reaction','createdAt','updatedAt']) &&
+          request.resource.data.createdAt is timestamp &&
+          (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp) &&
+          request.resource.data.reaction in ['heart','like','celebrate','appreciate','funny','wow','sad'];
+
+        allow update: if isSignedIn() &&
+          isApprovedUser() &&
+          request.auth.uid == userId &&
+          request.resource.data.userId == userId &&
+          request.resource.data.keys().hasOnly(['userId','reaction','createdAt','updatedAt']) &&
+          request.resource.data.createdAt is timestamp &&
+          (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp) &&
+          request.resource.data.reaction in ['heart','like','celebrate','appreciate','funny','wow','sad'];
+
+        allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      }
+      
+      match /comments/{commentId} {
+        allow read: if 
+          // Admins can see all comments
+          isAdmin() ||
+          // Authors can see their own comments (even if pending)
+          (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+          // Others can only see approved comments
+          (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved');
+        allow create: if isSignedIn() && 
+          isApprovedUser() &&
+          request.auth.uid == request.resource.data.authorId && 
+          (isNonEmptyString(request.resource.data.text) || ('mediaUrls' in request.resource.data && request.resource.data.mediaUrls is list)) && 
+          (!('text' in request.resource.data) || request.resource.data.text.size() <= 1000) && 
+          request.resource.data.keys().hasOnly(['authorId','authorName','text','mediaUrls','createdAt','threadLevel','parentCommentId','replyCount','moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues']) &&
+          (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['pending', 'approved']) &&
+          !isUserBlockedFromRsvp(request.auth.uid);
+        allow update: if isSignedIn() && 
+          (request.auth.uid == resource.data.authorId || isAdmin()) && 
+          (request.resource.data.diff(resource.data).changedKeys().hasOnly(['text','updatedAt']) ||
+           (isAdmin() && request.resource.data.diff(resource.data).changedKeys().hasOnly(['moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues','moderatedAt','moderatedBy'])));
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == resource.data.authorId || isAdmin());
+        
+        // Comment likes subcollection
+        match /likes/{userId} {
+          allow read: if true;
+          allow create: if isSignedIn() && 
+            isApprovedUser() &&
+            request.auth.uid == userId && 
+            request.resource.data.keys().hasOnly(['userId','createdAt']) && 
+            request.resource.data.userId == userId;
+          allow update: if false;
+          allow delete: if isSignedIn() && 
+            (request.auth.uid == userId || isAdmin());
+        }
+        
+         // Comment reactions subcollection - compound key userId_emoji
+         match /reactions/{userId_emoji} {
+           allow read: if true;
+           allow create: if isSignedIn() && 
+             request.auth.uid == request.resource.data.userId && 
+             request.resource.data.keys().hasOnly(['userId','emoji','createdAt']) && 
+             request.resource.data.userId == request.auth.uid &&
+             request.resource.data.emoji in ['❤️','😂','😮','👍','👎','😢','😡'] &&
+             userId_emoji == request.resource.data.userId + '_' + request.resource.data.emoji;
+           allow update: if false;
+           allow delete: if isSignedIn() && 
+             (request.auth.uid == resource.data.userId || isAdmin());
+         }
+      }
+    }
+    
+    // --- TESTIMONIALS ---
+    match /testimonials/{testimonialId} {
+      allow read: if resource != null && (
+        resource.data.status == 'published' ||
+        (isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid))
+      );
+
+      allow create: if isSignedIn() && isApprovedUser()
+        && request.resource.data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'quote',
+          'rating',
+          'status',
+          'featured',
+          'createdAt',
+          'updatedAt',
+          'highlight',
+          'avatarUrl',
+          'toneLabel',
+          'toneConfidence',
+          'toneKeywords',
+          'tags',
+          'searchText',
+          'moderationStatus',
+          'requiresApproval',
+          'moderationReason',
+          'moderationDetectedIssues',
+          'moderationPipeline'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && isNonEmptyString(request.resource.data.displayName)
+        && isNonEmptyString(request.resource.data.quote)
+        && request.resource.data.quote.size() >= 20
+        && request.resource.data.quote.size() <= 2000
+        && isValidRating(request.resource.data.rating)
+        && request.resource.data.status == 'pending'
+        && isAllowedTestimonialStatus(request.resource.data.status)
+        && ('createdAt' in request.resource.data) && request.resource.data.createdAt is timestamp
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp)
+        && (!('featured' in request.resource.data) || request.resource.data.featured == false)
+        && (!('avatarUrl' in request.resource.data) || isUrlLike(request.resource.data.avatarUrl))
+        && (!('highlight' in request.resource.data) || (request.resource.data.highlight is string && request.resource.data.highlight.size() <= 120))
+        && (!('toneLabel' in request.resource.data) || (request.resource.data.toneLabel is string && request.resource.data.toneLabel.size() <= 40))
+        && (!('toneConfidence' in request.resource.data) || (request.resource.data.toneConfidence is number && request.resource.data.toneConfidence >= 0 && request.resource.data.toneConfidence <= 1))
+        && (!('toneKeywords' in request.resource.data) || (request.resource.data.toneKeywords is list && request.resource.data.toneKeywords.size() <= 8))
+        && (!('tags' in request.resource.data) || (request.resource.data.tags is list && request.resource.data.tags.size() <= 8))
+        && (!('searchText' in request.resource.data) || (request.resource.data.searchText is string && request.resource.data.searchText.size() <= 5000))
+        && (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus is string)
+        && (!('requiresApproval' in request.resource.data) || request.resource.data.requiresApproval is bool)
+        && (!('moderationReason' in request.resource.data) || request.resource.data.moderationReason is string)
+        && (!('moderationDetectedIssues' in request.resource.data) || request.resource.data.moderationDetectedIssues is list)
+        && (!('moderationPipeline' in request.resource.data) || request.resource.data.moderationPipeline is string);
+
+      allow update: if isSignedIn() && isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'quote',
+          'rating',
+          'status',
+          'featured',
+          'updatedAt',
+          'highlight',
+          'avatarUrl',
+          'reviewedBy',
+          'reviewedAt',
+          'publishedAt',
+          'toneLabel',
+          'toneConfidence',
+          'toneKeywords',
+          'tags',
+          'searchText',
+          'moderationStatus',
+          'requiresApproval',
+          'moderationReason',
+          'moderationDetectedIssues',
+          'moderationPipeline'
+        ])
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isNonEmptyString(request.resource.data.displayName)
+        && isNonEmptyString(request.resource.data.quote)
+        && request.resource.data.quote.size() >= 10
+        && request.resource.data.quote.size() <= 2000
+        && isValidRating(request.resource.data.rating)
+        && isAllowedTestimonialStatus(request.resource.data.status)
+        && (!('avatarUrl' in request.resource.data) || request.resource.data.avatarUrl == resource.data.avatarUrl || isUrlLike(request.resource.data.avatarUrl))
+        && (!('highlight' in request.resource.data) || (request.resource.data.highlight is string && request.resource.data.highlight.size() <= 120))
+        && (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == null || request.resource.data.reviewedBy is string)
+        && (!('toneLabel' in request.resource.data) || (request.resource.data.toneLabel is string && request.resource.data.toneLabel.size() <= 40))
+        && (!('toneConfidence' in request.resource.data) || (request.resource.data.toneConfidence is number && request.resource.data.toneConfidence >= 0 && request.resource.data.toneConfidence <= 1))
+        && (!('toneKeywords' in request.resource.data) || (request.resource.data.toneKeywords is list && request.resource.data.toneKeywords.size() <= 8))
+        && (!('tags' in request.resource.data) || (request.resource.data.tags is list && request.resource.data.tags.size() <= 8))
+        && (!('searchText' in request.resource.data) || (request.resource.data.searchText is string && request.resource.data.searchText.size() <= 5000))
+        && (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus is string)
+        && (!('requiresApproval' in request.resource.data) || request.resource.data.requiresApproval is bool)
+        && (!('moderationReason' in request.resource.data) || request.resource.data.moderationReason is string || request.resource.data.moderationReason == null)
+        && (!('moderationDetectedIssues' in request.resource.data) || request.resource.data.moderationDetectedIssues is list)
+        && (!('moderationPipeline' in request.resource.data) || request.resource.data.moderationPipeline is string);
+
+      allow delete: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.userId == request.auth.uid && resource.data.status != 'published')
+      );
+    }
+
+    // --- AI Prompts Configuration (Admin Only) ---
+    match /aiPrompts/{promptId} {
+      allow read: if isSignedIn(); // Any authenticated user can read (for AI function calls)
+      allow write: if isAdmin(); // Only admins can update prompts
+    }
+    
+    // --- MEDIA ---
+    match /media/{mediaId} {
+      allow read: if 
+        // Admins can see all media
+        (isSignedIn() && isAdmin()) ||
+        // Authors can see their own media (even if pending)
+        (isSignedIn() && resource.data.uploadedBy == request.auth.uid) ||
+        // Others can only see approved media
+        (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved');
+      allow create: if isSignedIn() && isApprovedUser() &&
+        request.auth.uid == request.resource.data.uploadedBy &&
+        // CRITICAL: Client cannot set moderationStatus to 'approved' - only server can
+        // Client can set 'pending' or leave it unset (server will set it)
+        (!('moderationStatus' in request.resource.data) || 
+         request.resource.data.moderationStatus == 'pending') &&
+        // Client cannot set serverModerated flag
+        !('serverModerated' in request.resource.data);
+      allow update: if isSignedIn() && 
+        // Allow owner to update their own media (except moderation fields)
+        (request.auth.uid == resource.data.uploadedBy && 
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus','requiresApproval','moderatedAt','moderatedBy','moderationReason'])) ||
+        // Allow admins to update moderation fields
+        (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['moderationStatus','requiresApproval','moderatedAt','moderatedBy','moderationReason','moderationDetectedIssues','moderationEvaluatedAt'])) ||
+        // Allow admins to update any field
+        isAdmin() ||
+        // Allow view counter updates for all users (including guests)
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount']));
+      allow delete: if isSignedIn() && 
+        (request.auth.uid == resource.data.uploadedBy || isAdmin());
+      
+      match /likes/{userId} {
+        allow read: if true;
+        allow create: if isSignedIn() && isApprovedUser() &&
+          request.auth.uid == userId && 
+          request.resource.data.keys().hasOnly(['userId','createdAt']) && 
+          request.resource.data.userId == userId;
+        allow update: if false;
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == userId || isAdmin());
+      }
+      
+      match /comments/{commentId} {
+        allow read: if 
+          // Admins can see all comments
+          isAdmin() ||
+          // Authors can see their own comments (even if pending)
+          (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+          // Others can only see approved comments
+          (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved');
+        allow create: if isSignedIn() && isApprovedUser() &&
+          request.auth.uid == request.resource.data.authorId && 
+          (isNonEmptyString(request.resource.data.text) || ('mediaUrls' in request.resource.data && request.resource.data.mediaUrls is list)) && 
+          (!('text' in request.resource.data) || request.resource.data.text.size() <= 1000) && 
+          request.resource.data.keys().hasOnly(['authorId','authorName','text','mediaUrls','createdAt','threadLevel','parentCommentId','replyCount','moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues']) &&
+          (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['pending', 'approved']) &&
+          !isUserBlockedFromRsvp(request.auth.uid);
+        allow update: if isSignedIn() && 
+          (request.auth.uid == resource.data.authorId || isAdmin()) && 
+          (request.resource.data.diff(resource.data).changedKeys().hasOnly(['text','updatedAt']) ||
+           (isAdmin() && request.resource.data.diff(resource.data).changedKeys().hasOnly(['moderationStatus','requiresApproval','moderationReason','moderationDetectedIssues','moderatedAt','moderatedBy'])));
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == resource.data.authorId || isAdmin());
+        
+        // Comment likes subcollection
+        match /likes/{userId} {
+          allow read: if true;
+          allow create: if isSignedIn() && isApprovedUser() &&
+            request.auth.uid == userId && 
+            request.resource.data.keys().hasOnly(['userId','createdAt']) && 
+            request.resource.data.userId == userId;
+          allow update: if false;
+          allow delete: if isSignedIn() && 
+            (request.auth.uid == userId || isAdmin());
+        }
+        
+         // Comment reactions subcollection - compound key userId_emoji
+         match /reactions/{userId_emoji} {
+           allow read: if true;
+           allow create: if isSignedIn() && isApprovedUser() &&
+             request.auth.uid == request.resource.data.userId && 
+             request.resource.data.keys().hasOnly(['userId','emoji','createdAt']) && 
+             request.resource.data.userId == request.auth.uid &&
+             request.resource.data.emoji in ['❤️','😂','😮','👍','👎','😢','😡'] &&
+             userId_emoji == request.resource.data.userId + '_' + request.resource.data.emoji;
+           allow update: if false;
+           allow delete: if isSignedIn() && 
+             (request.auth.uid == resource.data.userId || isAdmin());
+         }
+      }
+    }
+    
+    // --- SPONSORS ---
+    match /sponsors/{sponsorId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+      
+      match /promotions/{promotionId} {
+        allow read: if true;
+        allow create, update, delete: if isAdmin();
+      }
+    }
+    
+    // --- NOTIFICATIONS (Enhanced) ---
+    match /notifications/{notificationId} {
+      allow read: if request.auth != null && 
+        request.auth.uid == resource.data.userId;
+      
+      // Allow users to create notifications for themselves
+      // Allow admins to create notifications for anyone (for system notifications)
+      // Allow users to create notifications for admins (for story submissions, etc.)
+      allow create: if request.auth != null &&
+        !notificationId.matches('rsvp_confirmed_.*') &&
+        !(request.resource.data.get('type', '') in ['rsvp', 'rsvp_confirmation']) &&
+        !request.resource.data.keys().hasAny(['confirmationVersion', 'rsvpStatus']) && (
+        request.resource.data.userId == request.auth.uid || 
+        isAdmin() ||
+        (isSignedIn() && get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.role == 'admin')
+      );
+      
+      // Allow users to update only their own notifications (mark as read)
+      allow update: if request.auth != null && 
+        request.auth.uid == resource.data.userId && 
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'updatedAt']);
+      
+      // Allow admins to delete notifications
+      allow delete: if isAdmin();
+    }
+    
+    // --- CONTACT MESSAGES ---
+    match /contactMessages/{messageId} {
+      // Allow anyone to create contact messages (for the contact form)
+      allow create: if true;
+      
+      // Only admins can read, update, or delete contact messages
+      allow read, update, delete: if isAdmin();
+    }
+    
+    // --- Community Inquiries ("Bring MFM to Your Area") ---
+    match /communityInquiries/{inquiryId} {
+      // Allow anyone to submit an inquiry to bring MFM to their area
+      allow create: if true;
+      // Only admins can read, update, or delete chapter inquiries
+      allow read, update, delete: if isAdmin();
+    }
+    
+    // --- POPUP ALERTS ---
+    match /popup_alerts/{alertId} {
+      // Allow authenticated users to read popup alerts
+      allow read: if isSignedIn();
+      
+      // Only admins can create, update, or delete popup alerts
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // --- Knowledge Base (admin managed) ---
+    match /kb_sources/{sourceId} {
+      allow read, write: if isAdmin();
+    }
+    
+    match /kb_chunks/{chunkId} {
+      allow read, write: if isAdmin();
+    }
+    
+    // --- Assistant Configuration (admin managed) ---
+    match /assistant_config/{configId} {
+      allow read: if isSignedIn(); // Any authenticated user can read (for function calls)
+      allow write: if isAdmin(); // Only admins can update configuration
+    }
+
+    // --- Notification Settings (admin managed, readable by clients) ---
+    match /appConfig/notificationSettings {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // --- Site Content (admin managed, public read for dynamic page copy/images) ---
+    match /site_content/{contentId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    // --- KB Gaps (admin managed) ---
+    match /kb_gaps/{gapId} {
+      allow read: if isAdmin(); // Only admins can view KB gaps
+      allow write: if isAdmin(); // Only admins can update gap status
+      // Allow Cloud Functions to create gaps (this happens server-side via chatAsk)
+      allow create: if true; // Server-side writes don't use client auth
+    }
+    
+    // --- Trusted Users (admin managed) ---
+    match /trustedUsers/{trustedUserId} {
+      allow read: if isAdmin(); // Only admins can view trusted users list
+      allow create: if isAdmin(); // Only admins can add users to trusted list
+      allow update: if isAdmin(); // Only admins can update trusted user entries
+      allow delete: if isAdmin(); // Only admins can remove users from trusted list
+    }
+    
+    // --- Moderation Log (admin managed) ---
+    match /moderationLog/{logId} {
+      allow read: if isAdmin(); // Only admins can view moderation history
+      allow create: if isAdmin() || request.auth != null; // Admins and authenticated users (for service logging)
+      allow update: if isAdmin(); // Only admins can update moderation logs
+      allow delete: if isAdmin(); // Only admins can delete moderation logs
+    }
+    
+    // --- PUSH NOTIFICATION QUEUE ---
+    match /push_notification_queue/{messageId} {
+      // Allow authenticated users to read their own queued messages
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      // Only admins can create, update, or delete queued messages
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // --- SMS QUEUE ---
+    match /seat_reservations/{reservationId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /event_sms_queue/{messageId} {
+      allow read: if isAdmin();
+      allow write: if false; // Only Admin SDK workers can enqueue or retry sends.
+    }
+
+    match /sms_queue/{messageId} {
+      // Allow authenticated users to read their own queued SMS
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      // Only admins can create, update, or delete queued SMS
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // --- PAYMENT TRANSACTIONS ---
+    match /payment_transactions/{transactionId} {
+      // Users can read their own payment transactions, admins can read all
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.userId || isAdmin());
+      
+      // Transactions are created by the server (createPaymentIntent / Stripe webhook) or admins only
+      allow create: if isAdmin() && !request.resource.data.keys().hasAny(['stripeSettlement', 'stripeFeeAttempts', 'stripeFeeCheckedAt', 'stripeFeeWorkAt']);
+
+      // Members may only cancel their own paid transaction and request a refund (RSVP cancellation);
+      // admins can update any (e.g. record the refund)
+      allow update: if isSignedIn() && (
+        (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['stripeSettlement', 'stripeFeeAttempts', 'stripeFeeCheckedAt', 'stripeFeeWorkAt'])) ||
+        (isApprovedUser() && request.auth.uid == resource.data.userId &&
+         resource.data.status == 'paid' &&
+         request.resource.data.status == 'cancelled' &&
+         request.resource.data.refundStatus == 'requested' &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['status', 'refundStatus', 'cancelledAt', 'refundRequestedAt', 'updatedAt']))
+      );
+
+      // Only admins can delete payment transactions
+      allow delete: if isAdmin();
+    }
+    
+    // --- PAYMENT CONFIGURATION ---
+    match /payment_config/{configId} {
+      // Only admins can read payment configuration
+      allow read: if isAdmin();
+      
+      // Only admins can create/update payment configuration
+      allow create, update: if isAdmin();
+      
+      // Only admins can delete payment configuration
+      allow delete: if isAdmin();
+    }
+    
+    // --- REFUND REQUESTS ---
+    match /refund_requests/{requestId} {
+      // Users can read their own refund requests, admins can read all
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.userId || isAdmin());
+      
+      // Users can create refund requests for their own payments
+      allow create: if isSignedIn() && 
+        isApprovedUser() &&
+        request.auth.uid == request.resource.data.userId &&
+        isNonEmptyString(request.resource.data.paymentId) &&
+        isNonEmptyString(request.resource.data.eventId) &&
+        request.resource.data.requestedAmount is number &&
+        request.resource.data.requestedAmount > 0 &&
+        isNonEmptyString(request.resource.data.reason) &&
+        request.resource.data.status == 'pending';
+      
+      // Only admins can update refund requests (approve/reject)
+      allow update: if isAdmin();
+      
+      // Only admins can delete refund requests
+      allow delete: if isAdmin();
+    }
+    
+    // --- Fallback for stray comments ---
+    match /{parentPath=**}/comments/{commentId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && 
+        request.auth.uid == request.resource.data.authorId && 
+        isNonEmptyString(request.resource.data.text) && 
+        request.resource.data.text.size() <= 1000;
+      allow update, delete: if isSignedIn() && 
+        (request.auth.uid == resource.data.authorId || isAdmin());
+    }
+    
+    // =========================
+    // Admin Logs (admin only): adminLogs/{...}
+    // =========================
+    match /adminLogs/{logId} {
+      allow read, write: if isSignedIn() && isAdmin();
+    }
+    
+    // =========================
+    // Error Logs: errorLogs/{errorId}
+    // =========================
+    match /errorLogs/{errorId} {
+      // Allow writes from anyone (errors can happen to anyone, even unauthenticated users)
+      // This ensures we capture all errors for debugging
+      allow create: if true;
+      
+      // Only admins can read error logs
+      allow read: if isSignedIn() && isAdmin();
+      
+      // Only admins can update/delete error logs
+      allow update, delete: if isSignedIn() && isAdmin();
+    }
+    
+    // =========================
+    // Account Approvals: accountApprovals/{approvalId}
+    // =========================
+    match /accountApprovals/{approvalId} {
+      // Users can read their own approval request
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        isAdmin()
+      );
+      
+      // Users can create their own approval request
+      allow create: if isSignedIn() && 
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'pending';
+      
+      // Update rules: Allow users to update message-related fields, admins can update everything
+      allow update: if isSignedIn() && (
+        // Admins can update all fields including status
+        isAdmin() ||
+        // Users can update message-related fields of their own approval (for Q&A thread)
+        (resource.data.userId == request.auth.uid &&
+         // Cannot change sensitive fields: status, userId, and other approval data
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'userId', 'firstName', 'lastName', 'email', 'phoneNumber', 'location', 'howDidYouHear', 'referredBy', 'submittedAt', 'reviewedAt', 'reviewedBy', 'rejectionReason']) &&
+         // Ensure userId doesn't change
+         request.resource.data.userId == resource.data.userId &&
+         // Ensure status doesn't change
+         request.resource.data.status == resource.data.status)
+      );
+      
+      // Only admins can delete
+      allow delete: if isSignedIn() && isAdmin();
+    }
+    
+    // =========================
+    // Approval Messages: approvalMessages/{messageId}
+    // =========================
+    match /approvalMessages/{messageId} {
+      // Users can read messages for their own approval requests, admins can read all
+      allow read: if isSignedIn() && (
+        (exists(/databases/$(database)/documents/accountApprovals/$(resource.data.approvalId)) &&
+         get(/databases/$(database)/documents/accountApprovals/$(resource.data.approvalId)).data.userId == request.auth.uid) ||
+        isAdmin()
+      );
+      
+      // Users can create messages for their own approval requests, admins for any
+      allow create: if isSignedIn() && (
+        (exists(/databases/$(database)/documents/accountApprovals/$(request.resource.data.approvalId)) &&
+         get(/databases/$(database)/documents/accountApprovals/$(request.resource.data.approvalId)).data.userId == request.auth.uid &&
+         request.resource.data.userId == request.auth.uid &&
+         request.resource.data.senderRole == 'user') ||
+        (isAdmin() && request.resource.data.senderRole == 'admin')
+      );
+      
+      // Users and admins can update read status for their own messages or messages in their approvals
+      allow update: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (exists(/databases/$(database)/documents/accountApprovals/$(resource.data.approvalId)) &&
+         get(/databases/$(database)/documents/accountApprovals/$(resource.data.approvalId)).data.userId == request.auth.uid) ||
+        isAdmin()
+      ) &&
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+      
+      // Only admins can delete messages
+      allow delete: if isSignedIn() && isAdmin();
+    }
+    
+    // =========================
+    // Exercises: exercises/{exerciseId}
+    // --- SUPPORT TOOLS ---
+    
+    // Helper function to get category document
+    function getSupportToolCategory(categoryId) {
+      return get(/databases/$(database)/documents/supportToolCategories/$(categoryId)).data;
+    }
+    
+    // Helper function to check if category allows public read
+    function categoryAllowsPublicRead(categoryId) {
+      let cat = getSupportToolCategory(categoryId);
+      return cat != null && cat.allowPublicRead == true;
+    }
+    
+    // Support Tool Categories (admin managed)
+    match /supportToolCategories/{categoryId} {
+      allow read: if true; // Everyone can read categories (needed to check allowPublicRead)
+      allow create, update, delete: if isSignedIn() && isAdmin();
+    }
+    
+    // Support Tools
+    match /supportTools/{toolId} {
+      allow read: if 
+        // Admins can see all tools (including pending/rejected)
+        (isSignedIn() && isAdmin()) ||
+        // Authors can see their own tools (even if pending/rejected)
+        (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+        // Others can only see approved tools
+        ((!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved') &&
+         // Check if category allows public read OR user is approved member
+         (categoryAllowsPublicRead(resource.data.categoryId) || 
+          (isSignedIn() && isApprovedUser())));
+      
+      allow create: if isSignedIn() && 
+        // Only approved users can create
+        isApprovedUser() &&
+        // Must be the author
+        request.auth.uid == request.resource.data.authorId &&
+        // Cannot be blocked
+        !isUserBlockedFromRsvp(request.auth.uid) &&
+        // Cannot set moderationStatus to 'approved' (only server can)
+        (!('moderationStatus' in request.resource.data) || 
+         request.resource.data.moderationStatus == 'pending') &&
+        // Must include categoryId
+        ('categoryId' in request.resource.data);
+      
+      allow update: if isSignedIn() && 
+        // Author or admin can update
+        (request.auth.uid == resource.data.authorId || isAdmin()) &&
+        // Cannot change moderationStatus to 'approved' (only server can)
+        (!('moderationStatus' in request.resource.data) ||
+         request.resource.data.moderationStatus == resource.data.moderationStatus ||
+         request.resource.data.moderationStatus == 'pending' ||
+         isAdmin());
+      
+      allow delete: if isSignedIn() && 
+        (request.auth.uid == resource.data.authorId || isAdmin());
+      
+      // Likes subcollection (same pattern as Posts)
+      match /likes/{userId} {
+        allow read: if true;
+        allow create: if isSignedIn() && 
+          isApprovedUser() &&
+          request.auth.uid == userId && 
+          request.resource.data.keys().hasOnly(['userId','createdAt']) && 
+          request.resource.data.userId == userId;
+        allow update: if false;
+        allow delete: if isSignedIn() && 
+          (request.auth.uid == userId || isAdmin());
+      }
+      
+      // Comments subcollection (same pattern as Posts)
+      match /comments/{commentId} {
+        allow read: if 
+          isAdmin() ||
+          (isSignedIn() && resource.data.authorId == request.auth.uid) ||
+          (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved');
+        allow create: if isSignedIn() && 
+          isApprovedUser() &&
+          request.auth.uid == request.resource.data.authorId &&
+          (!('moderationStatus' in request.resource.data) || 
+           request.resource.data.moderationStatus == 'pending');
+        allow update, delete: if isSignedIn() && 
+          (request.auth.uid == resource.data.authorId || isAdmin());
+      }
+    }
+    
+    // =========================
+    match /exercises/{exerciseId} {
+      // Public read access for published exercises
+      allow read: if true;
+      
+      // Only admins and trainers can write exercises
+      allow write: if isSignedIn() && (isAdmin() || isTrainer() || (userDoc() != null && userDoc().canEditExercises == true));
+    }
+    
+    // --- CollectionGroup Queries Support ---
+    // Allow users to read their own attendees via collectionGroup queries
+    // This is needed for queries like: collectionGroup('attendees').where('userId', '==', currentUser.id)
+    match /{path=**}/attendees/{attendeeId} {
+      allow read: if isSignedIn() && (
+        // Users can read their own attendees
+        resource.data.userId == request.auth.uid ||
+        // Admins can read all attendees
+        isAdmin()
+      );
+    }
+
+    // =========================
+    // Resources (community knowledge hub)
+    // =========================
+    function getResourceCategory(categoryId) {
+      return get(/databases/$(database)/documents/resourceCategories/$(categoryId)).data;
+    }
+
+    function resourceCategoryAllowsPublicRead(categoryId) {
+      let cat = getResourceCategory(categoryId);
+      return cat != null && cat.allowPublicRead == true;
+    }
+
+    match /resourceCategories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn() && isAdmin();
+    }
+
+    match /resources/{resourceId} {
+      allow read: if
+        isAdmin() ||
+        (isSignedIn() && resource.data.contributorId == request.auth.uid) ||
+        (!resource.data.isDeleted &&
+         (resource.data.isPublic != false || isSignedIn()) &&
+         (!('moderationStatus' in resource.data) || resource.data.moderationStatus == 'approved'));
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == request.resource.data.contributorId &&
+        isNonEmptyString(request.resource.data.title) &&
+        isNonEmptyString(request.resource.data.description) &&
+        isNonEmptyString(request.resource.data.categoryId) &&
+        request.resource.data.isDeleted == false &&
+        (
+          (isAdmin() && (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['approved', 'pending'])) ||
+          (!isAdmin() && (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus == 'pending'))
+        );
+
+      allow update: if isSignedIn() &&
+        (
+          isAdmin() ||
+          (request.auth.uid == resource.data.contributorId &&
+           (
+             // Contributor can update content fields, and may reset moderation to pending
+             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus','moderatedAt','moderatedBy','moderationReason']) ||
+             (
+               request.resource.data.moderationStatus == 'pending' &&
+               (!('moderatedAt' in request.resource.data) || request.resource.data.moderatedAt == null) &&
+               (!('moderatedBy' in request.resource.data) || request.resource.data.moderatedBy == null) &&
+               (!('moderationReason' in request.resource.data) || request.resource.data.moderationReason == null)
+             )
+           )
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        (isAdmin() || request.auth.uid == resource.data.contributorId);
+    }
+
+    // =========================
+    // Internal analytics (client-write, admin-read)
+    // =========================
+    match /analytics/{docId} {
+      allow create: if
+        request.resource.data.eventType is string &&
+        request.resource.data.eventType.size() > 0;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+    
+    // --- Default Security: Deny all unknown collections ---
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

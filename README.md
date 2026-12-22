@@ -1,18 +1,38 @@
 # Mum's Mojo Fitness
 
-A fitness and wellness community web app for discovering events, managing family RSVPs, booking tickets, and sharing resources. Organizers can manage capacity, waitlists, attendance, and notifications.
+A portfolio edition of **Moms Fitness Mojo**, a fitness and wellness community web app I developed with Vikas Agarwal. Members can discover local events, RSVP for their families, browse photo galleries, and share community stories. Organizers can track bookings, manage waitlists, and send event updates.
+
+[**Visit the live Moms Fitness Mojo website**](https://momsfitnessmojo.com/)
+
+[![Moms Fitness Mojo homepage with a community photo, event links, and an introduction to the founder](docs/screenshots/home.webp)](docs/screenshots/home.webp)
 
 ## My contributions
 
-- Redesigned the events experience and improved the RSVP and booking flows.
-- Improved SMS delivery with retries, quiet hours, and isolation from other notification channels.
-- Built the partner flyer lightbox, with full-size viewing, zoom, and keyboard controls on the home and sponsors pages.
+- **Events and RSVP.** Redesigned the event discovery experience and improved family RSVP and booking flows.
+- **Event notifications.** Added SMS retries and quiet hours, and isolated SMS delivery from other notification channels.
+- **Partner flyer viewer.** Built an image viewer that lets members open, zoom, and navigate partner flyers with the keyboard from the homepage and sponsors page.
 
-I developed the original application with Vikas Agarwal as **Moms Fitness Mojo**. This portfolio version includes the latest shared `main` and my partner flyer update.
+This public repository includes the shared application and my partner flyer update. The screenshots below show the live community site.
+
+## Inside the app
+
+| Events and RSVPs | Community partners |
+| --- | --- |
+| [![Event cards with date, format, and price filters, plus RSVP controls](docs/screenshots/events.webp)](docs/screenshots/events.webp) | [![Local chapter interest form beside community partner flyers](docs/screenshots/community-partners.webp)](docs/screenshots/community-partners.webp) |
+| Browse and filter events, check pricing and capacity, and open the RSVP flow. | Explore sponsors, open their flyers at full size, or express interest in starting a local group. |
+
+| Community milestones | Moms' Voices |
+| --- | --- |
+| [![Community milestones highlighting when the group started, membership, and locations](docs/screenshots/community-milestones.webp)](docs/screenshots/community-milestones.webp) | [![Moms' Voices carousel with member testimonials](docs/screenshots/member-stories.webp)](docs/screenshots/member-stories.webp) |
+| See where the community is active and how it has grown. | Read member testimonials about fitness, friendship, and support. |
+
+## Tech stack
+
+React, TypeScript, and Vite power the web app. The backend uses Firebase Cloud Functions, Firestore, and Storage. Stripe handles card payments.
 
 ## Run locally
 
-The app uses React, TypeScript, Vite, Firebase Cloud Functions, Firestore, and Storage. Use Node.js 22 and a JDK for the Firebase emulators.
+Use Node.js 22 and a JDK for the Firebase emulators.
 
 ```sh
 npm ci
@@ -22,9 +42,9 @@ cp .env.example .env.local
 npm run emulators
 ```
 
-In a second terminal, run `npm run dev` and open the local URL printed by Vite. The emulator project starts with an empty database.
+In a second terminal, run `npm run dev` and open the URL printed by Vite. The emulator project starts with an empty database.
 
-For a hosted setup, configure your Firebase web app in `.env.local` and set `VITE_USE_EMULATORS=false`. Set `APP_ORIGIN` to the hosted web origin in the Functions environment. Payments, SMS, and email require provider credentials for your own test accounts. To enable Zelle checkout, configure the recipient and the receipt email and QR settings.
+For a hosted setup, configure your own Firebase web app in `.env.local` and set `VITE_USE_EMULATORS=false`. Set `APP_ORIGIN` to the hosted web origin in the Functions environment. Payments, SMS, and email require your own provider credentials. For Zelle, configure the recipient, receipt email, and payment QR URL.
 
 ## Build and test
 

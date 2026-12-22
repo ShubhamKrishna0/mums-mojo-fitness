@@ -1,20 +1,18 @@
 # Mum's Mojo Fitness
 
-A portfolio edition of **Moms Fitness Mojo**, a fitness and wellness community web app I developed with Vikas Agarwal. Members can discover local events, RSVP for their families, browse photo galleries, and share community stories. Organizers can track bookings, manage waitlists, and send event updates.
+This is my portfolio edition of **Moms Fitness Mojo**, a fitness and wellness community web app. Members can discover local events, RSVP for their families, browse photo galleries, and share community stories. Organizers can track bookings, manage waitlists, and send event updates.
 
 [**Visit the live Moms Fitness Mojo website**](https://momsfitnessmojo.com/)
 
 [![Moms Fitness Mojo homepage with a community photo, event links, and an introduction to the founder](docs/screenshots/home.webp)](docs/screenshots/home.webp)
 
-## My contributions
+## What I built
 
 - **Events and RSVP.** Redesigned the event discovery experience and improved family RSVP and booking flows.
 - **Event notifications.** Added SMS retries and quiet hours, and isolated SMS delivery from other notification channels.
 - **Partner flyer viewer.** Built an image viewer that lets members open, zoom, and navigate partner flyers with the keyboard from the homepage and sponsors page.
 
-This public repository includes the shared application and my partner flyer update. The screenshots below show the live community site.
-
-## Inside the app
+## Inside the live app
 
 | Events and RSVPs | Community partners |
 | --- | --- |
